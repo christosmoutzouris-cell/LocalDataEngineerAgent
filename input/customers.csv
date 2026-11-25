@@ -1,0 +1,7 @@
+customer_id,name,age,country
+1,John,35,Greece
+2,Maria,28,Greece
+3,Peter,,Germany
+4,Anna,42,Greece
+4,Anna,42,Greece
+5,George,,Italy
