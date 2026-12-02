@@ -1,27 +1,24 @@
-
-# Python virtual environments
+# Python virtual environment
 .venv/
-venv/
 
-# Python cache
+# Python cache files
 __pycache__/
 *.py[cod]
 
-# Pytest
+# Pytest cache
 .pytest_cache/
+
+# Local vector database
+vector_db/
+
+# Generated memory and conversation data
+memory/*.json
+conversations/*.json
+
+# Generated output
+output/
 
 # Environment variables and secrets
 .env
 .env.*
-
-# Generated output
-output/*
-!output/.gitkeep
-
-# IDE
-.vscode/
-.idea/
-
-# Operating system
-.DS_Store
-Thumbs.db
+!.env.example

@@ -2,6 +2,9 @@
 from dataclasses import dataclass
 from typing import Any, Callable
 
+from jsonschema import Draft202012Validator
+from jsonschema.exceptions import SchemaError, ValidationError
+
 
 @dataclass
 class ToolDefinition:
@@ -24,17 +27,25 @@ class ToolRegistry:
         parameters: dict,
         handler: Callable,
     ) -> None:
-        """Register an approved tool."""
+        """Register an approved tool with a validated JSON Schema."""
 
         if name in self._tools:
-            raise ValueError(
-                f"Tool already registered: {name}"
-            )
+            raise ValueError(f"Tool already registered: {name}")
+
+        if not isinstance(parameters, dict):
+            raise ValueError("Tool parameters must be a dictionary.")
 
         if parameters.get("type") != "object":
             raise ValueError(
                 "Tool parameters must have type 'object'."
             )
+
+        try:
+            Draft202012Validator.check_schema(parameters)
+        except SchemaError as error:
+            raise ValueError(
+                f"Invalid tool schema: {error.message}"
+            ) from error
 
         self._tools[name] = ToolDefinition(
             name=name,
@@ -74,61 +85,89 @@ class ToolRegistry:
             }
 
         tool = self._tools[name]
-        schema = tool.parameters
 
-        properties = schema.get("properties", {})
-        required = schema.get("required", [])
+        validator = Draft202012Validator(tool.parameters)
 
-        missing = [
-            field for field in required
-            if field not in arguments
-        ]
+        errors = sorted(
+            validator.iter_errors(arguments),
+            key=lambda error: list(error.absolute_path),
+        )
 
-        if missing:
-            return {
-                "ok": False,
-                "error": f"Missing required arguments: {missing}",
-            }
+        if errors:
+            details = []
 
-        if schema.get("additionalProperties") is False:
-            unexpected = set(arguments) - set(properties)
+            for error in errors:
+                path = ".".join(
+                    str(part) for part in error.absolute_path
+                )
 
-            if unexpected:
+                details.append({
+                    "path": path,
+                    "message": error.message,
+                })
+
+            # Preserve the previous error message format.
+            required_errors = [
+                error for error in errors
+                if error.validator == "required"
+            ]
+
+            if required_errors:
+                missing = sorted({
+                    field
+                    for error in required_errors
+                    for field in error.validator_value
+                    if field not in error.instance
+                })
+
                 return {
                     "ok": False,
-                    "error": (
-                        f"Unexpected arguments: {sorted(unexpected)}"
-                    ),
+                    "error": f"Missing required arguments: {missing}",
+                    "details": details,
                 }
 
-        for field, value in arguments.items():
-            if field not in properties:
-                continue
+            unexpected_errors = [
+                error for error in errors
+                if error.validator == "additionalProperties"
+            ]
 
-            expected_type = properties[field].get("type")
+            if unexpected_errors:
+                unexpected = sorted({
+                    field
+                    for error in unexpected_errors
+                    for field in error.instance
+                    if field not in error.schema.get("properties", {})
+                })
 
-            valid_types = {
-                "string": lambda v: isinstance(v, str),
-                "integer": lambda v: isinstance(v, int)
-                    and not isinstance(v, bool),
-                "number": lambda v: isinstance(v, (int, float))
-                    and not isinstance(v, bool),
-                "boolean": lambda v: isinstance(v, bool),
-                "object": lambda v: isinstance(v, dict),
-                "array": lambda v: isinstance(v, list),
-                "null": lambda v: v is None,
-            }
+                return {
+                    "ok": False,
+                    "error": f"Unexpected arguments: {unexpected}",
+                    "details": details,
+                }
 
-            validator = valid_types.get(expected_type)
+            type_errors = [
+                error for error in errors
+                if error.validator == "type"
+            ]
 
-            if validator and not validator(value):
+            if type_errors:
+                error = type_errors[0]
+                field = str(error.absolute_path[-1]) if error.absolute_path else "arguments"
+
                 return {
                     "ok": False,
                     "error": (
                         f"Invalid type for '{field}'. "
-                        f"Expected {expected_type}."
+                        f"Expected {error.validator_value}."
                     ),
+                    "details": details,
                 }
+
+            return {
+                "ok": False,
+                "error": "Invalid tool arguments.",
+                "details": details,
+            }
 
         try:
             result = tool.handler(**arguments)

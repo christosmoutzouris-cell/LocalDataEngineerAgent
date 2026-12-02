@@ -1,0 +1,16 @@
+Pandas Data Analysis Guide
+
+Pandas is a Python library used for data manipulation
+and analysis.
+
+A DataFrame is a two-dimensional data structure
+containing rows and columns.
+
+Missing values can be identified using isna()
+and isnull().
+
+The duplicated() method identifies duplicate rows
+in a DataFrame.
+
+The groupby() method allows aggregation and grouping
+of data based on selected columns.
